@@ -1,0 +1,43 @@
+[project]
+name = "quantivly"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "ianbakst", email = "ian.bakst@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "asyncpg>=0.30",
+    "sqlalchemy[asyncio]>=2.0",
+    "arq>=0.26",
+    "aioboto3>=13.0",
+    "fastapi>=0.135.2",
+    "httpx>=0.28",
+    "sqlmodel>=0.0.37",
+    "medmnist>=3.0.2",
+    "pydantic-settings>=2.13.1",
+    "alembic>=1.18.4",
+]
+
+[project.optional-dependencies]
+api = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "medmnist>=3.0.2",
+]
+worker = [
+    "medmnist>=3.0.2",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
