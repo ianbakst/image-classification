@@ -233,7 +233,7 @@ curl -X DELETE http://localhost:8000/workflow/b2c3d4e5-f6a7-8901-bcde-f123456789
 The job is aborted in Redis and the workflow status is set to `cancelled`. Attempting to cancel a job that is already `completed`, `failed`, or `cancelled` returns HTTP 422.
 
 ## Choosing the Model Architecture
-To the best of my limited research (as the goal of this exercise was not to achieve optimal model performance), appropriate architectures for these models are CNN-based. I took inspiration from the mnist character recognition dataset/model. Through some research, I also chose a slightly more complicated architecture. I didn't want to 
+To the best of my limited research (as the goal of this exercise was not to achieve optimal model performance), appropriate architectures for these models are CNN-based. I took inspiration from the mnist character recognition dataset/model. Through some research, I also chose a slightly more complicated architecture. I didn't want to make it too complicated, since I wanted to be able to train on CPU in short enough time-scales to prove the pipeline works. This more complicated architecture has 3 convolutional layers with a final AdaptiveAvgPool to handle the spatial dimensions and different image sizes flexibly. If given more time, I would research the recommended model architectures for this problem and first implement what the literature suggests is the optimal model.
 
 ## Next Steps
 As with all projects, the perfect cannot be the enemy of the good. This project was time-boxed, and thus, I was not able to get to everything I would've wanted.
@@ -241,6 +241,9 @@ As with all projects, the perfect cannot be the enemy of the good. This project 
 At a high level, with more time I would've implemented the following:
 - Training already happens on its own worker, but I would've made the training worker more optimized for training models. If this was actually deployed to the cloud, I would've provisioned some accelerated hardware (GPUs) for the training image.
 - On that note, inference is served through the main app, which isn't ideal. With more time I would've built a more robust serving system that would promote a model to its own service. I would then make that served model available to handle batch classification as well as single-image classification.
-- The bulk of the time of this project was spent setting up the environment to reliably load data and train on that data. Not too much time was spent investigating model architectures and their performance.
+- The bulk of the time of this project was spent setting up the environment to reliably load data and train on that data. Not too much time was spent investigating model architectures and their performance. 
+- The ability to manage/add metrics would be added.
 - On that note, I would have loved to make model archetecture composable via REST endpoints. This would require a significant effort though.
 - Transforms are currently baked into the training pipeline and are minimal (just what's needed to get the data into a usable format). With more time I would like to extract transforms out as their own configurable objects that can be added to either the download step, a separate preprocessing step (I'd need to make this), or a configurable piece of the training invocation.
+- I would implement logging and tracing to more than just stdout. I would write log files somewhere that is accessible, either a logging/tracing platform or files linked to the model/training run. This way, there's a full trace of what happened in the development and performance of a model.
+- Lastly, I would research and implemnent an optimal model for these classification problems. This would require reading the literature surrounding the field, and these datasets, as well as training, hyperparameter tuning, and comparison of performance before serving a production-ready model.
