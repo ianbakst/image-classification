@@ -20,6 +20,14 @@ router = APIRouter()
 
 
 class InferenceResult(BaseModel):
+    """Result of a single-image classification inference request.
+
+    Attributes:
+        predicted_class: Integer index of the most probable class.
+        probabilities: Mapping from class index string to softmax probability
+            (e.g. ``{"0": 0.02, "1": 0.95, "2": 0.03}``).
+    """
+
     predicted_class: int
     probabilities: dict[str, float]
 
@@ -28,6 +36,14 @@ class InferenceResult(BaseModel):
 async def list_trained_models(
     db: Annotated[AsyncSession, Depends(db_session)],
 ) -> list[TrainedModel]:
+    """List all trained model records stored in the database.
+
+    Args:
+        db: Injected async database session.
+
+    Returns:
+        A list of :class:`~quantivly.models.trained_model.TrainedModel` records.
+    """
     rows = (await db.execute(select(TrainedModel))).scalars().all()
     return list(rows)
 
@@ -37,6 +53,18 @@ async def get_trained_model(
     model_id: UUID,
     db: Annotated[AsyncSession, Depends(db_session)],
 ) -> TrainedModel:
+    """Retrieve a single trained model record by its UUID.
+
+    Args:
+        model_id: UUID of the trained model to look up.
+        db: Injected async database session.
+
+    Returns:
+        The matching :class:`~quantivly.models.trained_model.TrainedModel` record.
+
+    Raises:
+        HTTPException: 404 if no trained model with the given ID exists.
+    """
     record = await db.get(TrainedModel, model_id)
     if record is None:
         raise HTTPException(status_code=404, detail=f"Trained model '{model_id}' not found.")
@@ -50,6 +78,28 @@ async def run_inference(
     db: Annotated[AsyncSession, Depends(db_session)],
     s3: Annotated[AsyncS3Client, Depends(s3_client)],
 ) -> InferenceResult:
+    """Run single-image classification inference using a stored trained model.
+
+    Downloads model weights from S3, reconstructs the architecture, applies
+    the same normalisation used during training, and returns the predicted
+    class index along with per-class softmax probabilities.
+
+    Args:
+        model_id: UUID of the trained model to use for inference.
+        image: Uploaded image file to classify.
+        db: Injected async database session.
+        s3: Injected async S3 client.
+
+    Returns:
+        An :class:`InferenceResult` containing the predicted class index and
+        probability distribution.
+
+    Raises:
+        HTTPException: 404 if the trained model or its associated dataset is
+            not found.
+        HTTPException: 422 if the model weights have not been saved to S3, or
+            if the architecture is no longer registered.
+    """
     trained_model = await db.get(TrainedModel, model_id)
     if trained_model is None:
         raise HTTPException(status_code=404, detail=f"Trained model '{model_id}' not found.")

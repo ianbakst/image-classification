@@ -15,30 +15,74 @@ class LoadedDataset:
     """Wraps a medmnist-format npz file (from bytes) and vends torch DataLoaders."""
 
     def __init__(self, npz_file: NpzFile):
+        """Initialize a LoadedDataset from an already-opened NpzFile.
+
+        Args:
+            npz_file: An open numpy NpzFile containing medmnist split arrays
+                (e.g. ``train_images``, ``train_labels``, ``val_images``, etc.).
+        """
         self.npz_file = npz_file
 
     @classmethod
     def from_bytes(cls, data: bytes) -> "LoadedDataset":
+        """Construct a LoadedDataset by parsing a raw npz byte string.
+
+        Args:
+            data: Raw bytes of a medmnist-format ``.npz`` file.
+
+        Returns:
+            A new LoadedDataset wrapping the parsed arrays.
+        """
         return cls(np.load(BytesIO(data)))
 
     # ── raw array accessors ──────────────────────────────────────────────────
 
     def train_images(self) -> NDArray | None:
+        """Return the raw training image array, or None if not present.
+
+        Returns:
+            Numpy array of shape ``(N, H, W)`` or ``(N, H, W, C)``, or None.
+        """
         return self.npz_file.get("train_images")
 
     def test_images(self) -> NDArray | None:
+        """Return the raw test image array, or None if not present.
+
+        Returns:
+            Numpy array of shape ``(N, H, W)`` or ``(N, H, W, C)``, or None.
+        """
         return self.npz_file.get("test_images")
 
     def val_images(self) -> NDArray | None:
+        """Return the raw validation image array, or None if not present.
+
+        Returns:
+            Numpy array of shape ``(N, H, W)`` or ``(N, H, W, C)``, or None.
+        """
         return self.npz_file.get("val_images")
 
     def train_labels(self) -> NDArray | None:
+        """Return the raw training label array, or None if not present.
+
+        Returns:
+            Numpy array of shape ``(N, 1)`` containing integer class indices, or None.
+        """
         return self.npz_file.get("train_labels")
 
     def test_labels(self) -> NDArray | None:
+        """Return the raw test label array, or None if not present.
+
+        Returns:
+            Numpy array of shape ``(N, 1)`` containing integer class indices, or None.
+        """
         return self.npz_file.get("test_labels")
 
     def val_labels(self) -> NDArray | None:
+        """Return the raw validation label array, or None if not present.
+
+        Returns:
+            Numpy array of shape ``(N, 1)`` containing integer class indices, or None.
+        """
         return self.npz_file.get("val_labels")
 
     # ── torch integration ────────────────────────────────────────────────────
@@ -79,6 +123,9 @@ class LoadedDataset:
             batch_size: DataLoader batch size.
             shuffle: Defaults to True for "train", False otherwise.
             num_workers: DataLoader worker processes.
+
+        Returns:
+            A configured ``torch.utils.data.DataLoader`` for the requested split.
         """
         if shuffle is None:
             shuffle = split == "train"
@@ -97,6 +144,18 @@ class MedMNISTFromBytes(MedMNIST2D):
         target_transform: Callable | None = None,
         as_rgb: bool = False,
     ):
+        """Initialize the dataset from an in-memory NpzFile.
+
+        Bypasses ``MedMNIST2D.__init__``, which expects a file on disk, and
+        instead reads the split arrays directly from the provided NpzFile.
+
+        Args:
+            npz_file: An open numpy NpzFile containing medmnist split arrays.
+            split: Which split to expose ("train", "val", or "test").
+            transform: Per-item image transform applied in ``__getitem__``.
+            target_transform: Per-item label transform applied in ``__getitem__``.
+            as_rgb: If True, grayscale images are expanded to 3-channel RGB.
+        """
         # Bypass MedMNIST2D.__init__ — it expects a file on disk
         Dataset.__init__(self)
         self.split = split
@@ -107,4 +166,9 @@ class MedMNISTFromBytes(MedMNIST2D):
         self.labels = npz_file[f"{split}_labels"]
 
     def __len__(self) -> int:
+        """Return the number of samples in this split.
+
+        Returns:
+            Integer count of images in the split.
+        """
         return self.imgs.shape[0]

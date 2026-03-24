@@ -1,3 +1,14 @@
+"""Quantivly FastAPI application factory.
+
+This module constructs the top-level :class:`fastapi.FastAPI` instance and
+mounts all sub-routers under their canonical URL prefixes:
+
+- ``/dataset``     — dataset browsing and download endpoints
+- ``/model``       — architecture listing and training endpoints
+- ``/trained-model`` — trained model listing and inference endpoints
+- ``/workflow``    — workflow status and cancellation endpoints
+"""
+
 from fastapi import FastAPI
 
 from quantivly.api.routers import data_router, model_router, trained_models_router, workflow_router

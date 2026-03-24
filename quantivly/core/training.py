@@ -24,6 +24,14 @@ logger = logging.getLogger(__name__)
 
 
 class TrainingParams(BaseModel):
+    """Hyperparameters for a single training run.
+
+    Attributes:
+        learning_rate: Initial learning rate passed to the optimizer.
+        batch_size: Number of samples per gradient-update step.
+        n_epochs: Total number of full passes over the training set.
+    """
+
     learning_rate: float = 1e-3
     batch_size: int = 64
     n_epochs: int = 10
@@ -31,6 +39,16 @@ class TrainingParams(BaseModel):
 
 @dataclass
 class EpochResult:
+    """Metrics recorded at the end of a single training epoch.
+
+    Attributes:
+        epoch: 1-based epoch index.
+        train_loss: Average cross-entropy loss on the training split.
+        train_acc: Fraction of correctly classified training samples.
+        val_loss: Average cross-entropy loss on the validation split.
+        val_acc: Fraction of correctly classified validation samples.
+    """
+
     epoch: int
     train_loss: float
     train_acc: float
@@ -40,6 +58,15 @@ class EpochResult:
 
 @dataclass
 class ModelMetrics:
+    """Evaluation metrics computed on the test split after training.
+
+    Attributes:
+        accuracy: Overall classification accuracy.
+        f1: Macro-averaged F1 score across all classes.
+        auc: ROC-AUC score (binary: standard; multiclass: one-vs-rest macro).
+        confusion_matrix: Row-normalised confusion matrix as a nested list of ints.
+    """
+
     accuracy: float
     f1: float
     auc: float
@@ -48,11 +75,41 @@ class ModelMetrics:
 
 @dataclass
 class TrainingResult:
+    """Aggregated output of a completed training run.
+
+    Attributes:
+        history: Per-epoch metrics collected during training.
+        metrics: Final evaluation metrics computed on the held-out test split.
+    """
+
     history: list[EpochResult]
     metrics: ModelMetrics
 
 
 class Trainer:
+    """Orchestrates model training, evaluation, checkpointing, and persistence.
+
+    The Trainer runs a standard train/validate loop for a fixed number of
+    epochs, tracks the best validation-accuracy checkpoint, optionally uploads
+    the best weights to S3, evaluates on the test split, and optionally records
+    the result to a PostgreSQL database via SQLModel.
+
+    Attributes:
+        params: Hyperparameters for this training run.
+        dataset: In-memory dataset providing DataLoaders for each split.
+        transform: Optional per-item image transform applied at load time.
+        criterion: Loss function; defaults to ``CrossEntropyLoss``.
+        device: PyTorch device string used for training (``"cuda"``, ``"mps"``,
+            or ``"cpu"``).
+        model: The ``nn.Module`` being trained, moved to ``device``.
+        optimizer: Optimizer instance constructed from ``optimizer_type``.
+        scheduler: Optional learning-rate scheduler; ``None`` if not requested.
+        s3: Async S3 client for uploading checkpoints; ``None`` to skip upload.
+        s3_key: S3 object key under which the best checkpoint is stored.
+        db: Async SQLAlchemy session for persisting results; ``None`` to skip.
+        dataset_id: UUID of the dataset record associated with this run.
+    """
+
     def __init__(
         self,
         model: Module,
@@ -70,6 +127,33 @@ class Trainer:
         db: AsyncSession | None = None,
         dataset_id: UUID | None = None,
     ):
+        """Configure the Trainer.
+
+        Args:
+            model: The ``nn.Module`` to train.
+            dataset: In-memory dataset providing train/val/test splits.
+            params: Hyperparameters (learning rate, batch size, epochs).
+            transform: Per-item image transform applied inside each DataLoader.
+            criterion: Loss function; defaults to ``CrossEntropyLoss()``.
+            optimizer_type: Optimizer class to instantiate; defaults to ``Adam``.
+            optimizer_kwargs: Extra keyword arguments forwarded to the optimizer
+                (beyond ``lr``).
+            scheduler_type: LR-scheduler class to instantiate; pass ``None`` to
+                disable scheduling.  Defaults to ``CosineAnnealingLR``.
+            scheduler_kwargs: Extra keyword arguments forwarded to the scheduler.
+                For ``CosineAnnealingLR``, ``T_max`` defaults to ``n_epochs``
+                if not provided.
+            device: Target device string.  Auto-detected (CUDA > MPS > CPU) if
+                ``None``.
+            s3: Async S3 client used to upload the best checkpoint.  Pass
+                ``None`` to skip S3 upload.
+            s3_key: S3 object key for the checkpoint.  Defaults to
+                ``"models/<ClassName>.pth"``.
+            db: Async SQLAlchemy session used to persist a ``TrainedModel``
+                record after training.  Pass ``None`` to skip DB write.
+            dataset_id: UUID of the ``Dataset`` DB record associated with this
+                run; stored on the persisted ``TrainedModel``.
+        """
         self.params = params or TrainingParams()
         self.dataset = dataset
         self.transform = transform
@@ -110,6 +194,10 @@ class Trainer:
         After training, evaluates on the test split and computes F1, accuracy,
         AUC, and confusion matrix. Saves weights to S3 and records to the DB
         if those clients were injected.
+
+        Returns:
+            A :class:`TrainingResult` containing per-epoch history and final
+            test-split metrics.
         """
         train_loader = self.dataset.to_dataloader(
             "train", transform=self.transform, batch_size=self.params.batch_size
@@ -180,6 +268,14 @@ class Trainer:
     # ── private ──────────────────────────────────────────────────────────────
 
     def _train_step(self, loader: DataLoader) -> tuple[float, float]:
+        """Run one full epoch of gradient updates over the training DataLoader.
+
+        Args:
+            loader: DataLoader yielding ``(images, labels)`` mini-batches.
+
+        Returns:
+            A ``(mean_loss, accuracy)`` tuple for the epoch.
+        """
         self.model.train()
         running_loss, correct, total = 0.0, 0, 0
         for images, labels in loader:
@@ -197,6 +293,14 @@ class Trainer:
 
     @no_grad()
     def _eval_step(self, loader: DataLoader) -> tuple[float, float]:
+        """Evaluate the model on a DataLoader without updating weights.
+
+        Args:
+            loader: DataLoader yielding ``(images, labels)`` mini-batches.
+
+        Returns:
+            A ``(mean_loss, accuracy)`` tuple for the evaluated split.
+        """
         self.model.eval()
         running_loss, correct, total = 0.0, 0, 0
         for images, labels in loader:
@@ -211,6 +315,18 @@ class Trainer:
 
     @no_grad()
     def _compute_metrics(self, loader: DataLoader) -> ModelMetrics:
+        """Compute classification metrics over an entire DataLoader.
+
+        Runs a full inference pass to collect predictions and softmax
+        probabilities, then computes accuracy, macro F1, ROC-AUC, and the
+        confusion matrix.
+
+        Args:
+            loader: DataLoader yielding ``(images, labels)`` mini-batches.
+
+        Returns:
+            A :class:`ModelMetrics` instance with all computed metrics.
+        """
         self.model.eval()
         all_labels, all_preds, all_probs = [], [], []
         for images, labels in loader:

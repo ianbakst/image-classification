@@ -17,11 +17,29 @@ router = APIRouter()
 
 @router.get("/")
 async def list_architectures() -> list[ArchitectureInfo]:
+    """List all registered neural network architectures.
+
+    Returns:
+        A list of :class:`~quantivly.core.networks.ArchitectureInfo` objects,
+        one per entry in :data:`~quantivly.core.networks.AVAILABLE_ARCHITECTURES`.
+    """
     return [architecture_info(cls) for cls in AVAILABLE_ARCHITECTURES]
 
 
 @router.get("/{name}")
 async def get_architecture(name: str) -> ArchitectureInfo:
+    """Return introspected metadata for a single architecture by name.
+
+    Args:
+        name: Class name of the architecture to look up (e.g. ``"CNN"``).
+
+    Returns:
+        An :class:`~quantivly.core.networks.ArchitectureInfo` describing the
+        architecture's constructor parameters.
+
+    Raises:
+        HTTPException: 404 if no architecture with the given name is registered.
+    """
     match = next((cls for cls in AVAILABLE_ARCHITECTURES if cls.__name__ == name), None)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Architecture '{name}' not found.")
@@ -34,6 +52,26 @@ async def train_model(
     params: ModelTrainingParams,
     db: Annotated[AsyncSession, Depends(db_session)],
 ) -> dict:
+    """Enqueue a background training job for the specified architecture.
+
+    Validates that the named architecture exists and that the requested dataset
+    has already been downloaded (i.e. has a non-null S3 key). Creates a
+    :class:`~quantivly.models.workflows.Workflow` record, enqueues a
+    ``train_model`` arq task, and returns the workflow ID immediately.
+
+    Args:
+        name: Class name of the architecture to train (e.g. ``"CNN"``).
+        params: Training hyperparameters and dataset selection.
+        db: Injected async database session.
+
+    Returns:
+        A dictionary with a single key ``"workflow_id"`` containing the UUID
+        string of the created workflow.
+
+    Raises:
+        HTTPException: 404 if the architecture or dataset is not found.
+        HTTPException: 422 if the dataset has not been downloaded yet.
+    """
     if not any(cls.__name__ == name for cls in AVAILABLE_ARCHITECTURES):
         raise HTTPException(status_code=404, detail=f"Architecture '{name}' not found.")
 
