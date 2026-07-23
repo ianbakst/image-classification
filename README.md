@@ -1,4 +1,4 @@
-# Quantivly
+# Image Classification
 
 A REST API platform for training and serving medical image classification models using [MedMNIST](https://medmnist.com/) datasets. The platform lets you browse and download any MedMNIST dataset, train a CNN on it, and classify new images — all through a simple REST API.
 
@@ -23,8 +23,8 @@ A REST API platform for training and serving medical image classification models
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/ianbakst/quantivly.git
-cd quantivly
+git clone https://github.com/ianbakst/image-classification.git
+cd image-classification
 ```
 
 ### 2. Configure environment variables
